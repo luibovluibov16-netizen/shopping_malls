@@ -27,12 +27,12 @@ if (!existsSync(FRONTEND_DIR)) {
   console.error('ERROR: Frontend directory not found at', FRONTEND_DIR);
 }
 
-const stylesDir = path.join(__dirname, '..', 'styles');
-const imagesDir = path.join(__dirname, '..', 'images');
+const stylesDir = path.join(__dirname, '..', 'Frontend', 'styles');
+const imagesDir = path.join(__dirname, '..', 'Frontend', 'images');
 console.log('styles directory exists:', existsSync(stylesDir));
 console.log('images directory exists:', existsSync(imagesDir));
 
-app.use((req, res, next) => {  // ИСПРАВЛЕНО: убрана ошибочная команда git
+app.use((req, res, next) => {  
   if (!req.path.startsWith('/api/') && req.method === 'GET') {
     console.log('StaticFile Request:', req.path);
   }
@@ -41,7 +41,7 @@ app.use((req, res, next) => {  // ИСПРАВЛЕНО: убрана ошибо�
 
 app.use(express.static(FRONTEND_DIR, {
   index: false,
-  extensions: ['html', 'js', 'css', 'json'],
+  extensions: ['html', 'js', 'css', 'json', 'geojson'],
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.js')) {
       res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -49,9 +49,9 @@ app.use(express.static(FRONTEND_DIR, {
     } else if (filePath.endsWith('.css')) {
       res.setHeader('Content-Type', 'text/css; charset=utf-8');
       console.log('  -> Serving CSS:', filePath);
-    } else if (filePath.endsWith('.json')) {
+    } else if (filePath.endsWith('.json') || filePath.endsWith('.geojson')) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      console.log('  -> Serving JSON:', filePath);
+      console.log('  -> Serving JSON/GeoJSON:', filePath);
     } else if (filePath.endsWith('.html')) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       console.log('  -> Serving HTML:', filePath);
@@ -64,24 +64,13 @@ app.use(express.static(FRONTEND_DIR, {
 app.use('/styles', express.static(stylesDir, {
   setHeaders: (res, filePath) => {
     res.setHeader('Content-Type', 'text/css; charset=utf-8');
-    console.log('  -> Serving CSS from root:', filePath);
+    console.log('  -> Serving CSS from Frontend:', filePath);
   }
 }));
 
 app.use('/images', express.static(imagesDir, {
   setHeaders: (res, filePath) => {
-    console.log('  -> Serving Image from root:', filePath);
-  }
-}));
-
-const geojsonDir = path.join(__dirname, '..');
-app.use(express.static(geojsonDir, {
-  index: false,
-  setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.geojson')) {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      console.log('  -> Serving GeoJSON from root:', filePath);
-    }
+    console.log('  -> Serving Image from Frontend:', filePath);
   }
 }));
 
@@ -151,10 +140,10 @@ app.get('/', (req, res) => {
 });
 
 app.get('*', (req, res, next) => {
-  // Don't handle API routes here
+  
   if (req.path.startsWith('/api/')) return next();
 
-  // Prefer index.html first for SPA, then map.html
+  
   const indexPath = path.join(FRONTEND_DIR, 'index.html');
   const mapPath = path.join(FRONTEND_DIR, 'map.html');
   console.log(`SPA fallback for ${req.path} -> trying ${indexPath}`);

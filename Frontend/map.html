@@ -32,7 +32,7 @@
     <!-- контейнер с картой -->
     <div id="map" style="height: 100vh;"></div>
     <div id="info"
-        style="position:absolute;top:92px;left:24px;z-index:1100;padding:10px 14px;background:rgba(255,255,255,0.92);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,0.16);font-size:14px;max-width:320px;line-height:1.4;color:#222;">
+        style="position:absolute;top:92px;right:24px;z-index:1100;padding:10px 14px;background:rgba(255,255,255,0.92);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,0.16);font-size:14px;max-width:320px;line-height:1.4;color:#222;">
     </div>
 
     <!-- Кнопка для скрытия/показа боковой панели на мобильных -->
@@ -111,6 +111,7 @@
         let obstacleLayer = null;            // слой препятствий (реки, парки, нельзя строить)
         let obstaclesVisible = false;        // показаны ли препятствия сейчас
         let obstaclesLoaded = false;         // загружены ли данные препятствий
+        let obstaclesLoading = null;         // промис загрузки препятствий
         let oblastLayer = null;              // слой для границы области
         let oblastLoaded = false;            // загружена ли граница области
         let oblastGeo = null;                // raw geojson объекта области
@@ -155,7 +156,7 @@
             // Создание группы для маркеров ТЦ
             mallGroup = L.layerGroup().addTo(map);
 
-            // Загружаем GeoJSON файл с препятствиями (НЕ добавляем на карту сразу)
+            // Загружаем GeoJSON файл с препятствиями
             loadObstaclesGeoJSON();
             // Загружаем GeoJSON файл с границей области
             loadOblastGeoJSON();
@@ -352,12 +353,16 @@
             document.getElementById('toggleCompetition')?.addEventListener('click', toggleCompetition);
 
             // Обработчик для кнопки "Аналитическая сетка"
-            document.getElementById('toggleGrid').addEventListener('click', toggleGrid);
+            document.getElementById('toggleGrid')?.addEventListener('click', toggleGrid);
         });
 
         // Функция загрузки препятствий
         function loadObstaclesGeoJSON() {
-            fetch('/obstacles.geojson')
+            if (obstaclesLoading) {
+                return obstaclesLoading;
+            }
+
+            obstaclesLoading = fetch('obstacles.geojson', { cache: 'no-cache' })
                 .then((response) => {
                     if (!response.ok) {
                         throw new Error(`HTTP ошибка! Статус: ${response.status}`);
@@ -365,12 +370,16 @@
                     return response.json();
                 })
                 .then((data) => {
-                    // Проверяем структуру GeoJSON
                     if (!data.type || data.type !== 'FeatureCollection') {
                         throw new Error('Файл не является корректным GeoJSON FeatureCollection');
                     }
 
-                    // Создаем слой с препятствиями
+                    if (!data.features || data.features.length === 0) {
+                        console.warn('GeoJSON не содержит объектов');
+                        obstaclesLoaded = true;
+                        return;
+                    }
+
                     obstacleLayer = L.geoJSON(data, {
                         style: {
                             fillColor: '#191970',
@@ -379,12 +388,11 @@
                             fillOpacity: 0.3
                         },
                         pointToLayer: function (feature, latlng) {
-                            // Не рисуем маркеры для точек - используем только полигоны
+                            // Не рисуем точечные объекты из препятствий
                             return null;
                         },
                         onEachFeature: function (feature, layer) {
-                            // При клике показываем информацию
-                            layer.on('click', (e) => {
+                            layer.on('click', () => {
                                 const props = feature.properties || {};
                                 let infoText = '<strong>Препятствие</strong><br>';
                                 if (Object.keys(props).length > 0) {
@@ -401,17 +409,23 @@
 
                     obstaclesLoaded = true;
                     console.log(`Препятствия загружены: ${data.features.length} объектов`);
-                    console.log('Препятствия загружены');
+                    console.log('Препятствия готовы к отображению');
                 })
                 .catch((error) => {
                     console.error('Ошибка загрузки препятствий:', error);
                     setInfo(`Ошибка загрузки препятствий: ${error.message}`);
+                    obstaclesLoaded = false;
+                })
+                .finally(() => {
+                    obstaclesLoading = null;
                 });
+
+            return obstaclesLoading;
         }
 
         // Функция загрузки границы области из oblast.geojson
         function loadOblastGeoJSON() {
-            fetch('/oblast.geojson')
+            fetch('oblast.geojson')
                 .then((response) => {
                     if (!response.ok) {
                         throw new Error(`HTTP ошибка! Статус: ${response.status}`);
@@ -452,7 +466,7 @@
             map.on('zoomend', onZoomEnd);
         }
 
-        // Генерация адаптивной сетки (цельные ячейки, дороги поверх)
+        // Генерация адаптивной сетки 
         function generateAdaptiveGrid() {
             if (!window.turf || !oblastGeo) {
                 console.warn('Turf или граница не загружены');
@@ -1191,38 +1205,60 @@
             const btn = document.getElementById('toggleObstacles');
 
             if (!obstaclesLoaded) {
-                setInfo('Препятствия еще не загружены, попробуйте через секунду...');
+                console.log('Препятствия не загружены, начинаем загрузку...');
+                setInfo('Загружаю препятствия...');
+                loadObstaclesGeoJSON().then(() => {
+                    if (!obstaclesLoaded) {
+                        setInfo('❌ Ошибка загрузки препятствий');
+                        return;
+                    }
+                    if (!obstacleLayer) {
+                        setInfo('⚠️ Препятствия загружены, но слой не создан');
+                        return;
+                    }
+                    if (!obstaclesVisible) {
+                        obstacleLayer.addTo(map);
+                        obstaclesVisible = true;
+                        console.log('Препятствия показаны');
+                        setInfo('✅ Препятствия отображены на карте');
+                        btn.textContent = 'Пространственные барьеры (вкл)';
+                        btn.classList.add('is-on');
+                        btn.setAttribute('aria-pressed', 'true');
+                    }
+                }).catch((error) => {
+                    console.error('Ошибка при переключении препятствий:', error);
+                    setInfo(`Ошибка загрузки препятствий: ${error?.message || error}`);
+                });
                 return;
             }
 
             if (!obstacleLayer) {
-                setInfo('Слой препятствий не инициализирован');
+                console.error('Слой препятствий не инициализирован');
+                setInfo('❌ Ошибка: Слой препятствий не инициализирован');
                 return;
             }
 
             if (obstaclesVisible) {
-                // Если препятствия видны - скрываем их
                 if (map.hasLayer(obstacleLayer)) {
                     map.removeLayer(obstacleLayer);
                 }
                 obstaclesVisible = false;
                 console.log('Препятствия скрыты');
-                setInfo('Препятствия скрыты');
+                setInfo('✅ Препятствия скрыты');
                 btn.textContent = 'Пространственные барьеры';
                 btn.classList.remove('is-on');
+                btn.setAttribute('aria-pressed', 'false');
             } else {
-                // Если препятствия не видны - показываем их
                 if (!map.hasLayer(obstacleLayer)) {
                     obstacleLayer.addTo(map);
                 }
                 obstaclesVisible = true;
                 console.log('Препятствия показаны');
-                setInfo('Препятствия отображены на карте');
+                setInfo('✅ Препятствия отображены на карте');
                 btn.textContent = 'Пространственные барьеры (вкл)';
                 btn.classList.add('is-on');
+                btn.setAttribute('aria-pressed', 'true');
             }
-
-            btn.setAttribute('aria-pressed', String(obstaclesVisible));
         }
 
         // Функция очистки маршрута
